@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { Alert, Button, Loading, PageHeader, Select, useBusy } from "@/components/ui";
 import { JalaliDatePicker } from "@/components/jalali-date-picker";
 import { fullName } from "@/lib/format";
+import { busyTeacherNotes, ClosedRange, OccupiedSession } from "@/lib/teacher-availability";
 
 type Teacher = { id: string; firstName: string; lastName: string };
 type TimeSlot = { id: string; name: string; order: number; cycleDay: number; startTime: string; endTime: string };
@@ -32,6 +33,8 @@ type ClassCycle = {
     timeSlots: TimeSlot[];
   };
   lessons: LessonWindow[];
+  occupiedSessions?: OccupiedSession[];
+  closedDates?: ClosedRange[];
 };
 type WindowRow = {
   key: string;
@@ -59,6 +62,59 @@ function rowsFromLessons(lessons: LessonWindow[]) {
     });
   }
   return next;
+}
+
+function teacherChoices(
+  data: ClassCycle,
+  teachers: Teacher[],
+  grid: Record<string, WindowRow[]>,
+  slotKey: string,
+  row: WindowRow,
+) {
+  const [dayText, timeSlotId] = slotKey.split(":");
+  const slot = data.cycle.timeSlots.find((item) => item.id === timeSlotId && item.cycleDay === Number(dayText));
+  const currentReady = Boolean(slot && row.startDate && row.endDate);
+  const local: OccupiedSession[] = [];
+  for (const [key, rows] of Object.entries(grid)) {
+    const [otherDay, otherSlotId] = key.split(":");
+    const otherSlot = data.cycle.timeSlots.find((item) => item.id === otherSlotId && item.cycleDay === Number(otherDay));
+    if (!otherSlot) continue;
+    for (const other of rows) {
+      if (other.key === row.key || !other.teacherId || !other.startDate || !other.endDate) continue;
+      local.push({
+        teacherId: other.teacherId,
+        courseName: other.courseName.trim() || "بدون نام",
+        className: data.class.name,
+        slotName: otherSlot.name,
+        startTime: otherSlot.startTime,
+        endTime: otherSlot.endTime,
+        cycleDay: Number(otherDay),
+        startDate: other.startDate,
+        endDate: other.endDate,
+        classCycleStart: data.startDate,
+        startCycleDay: data.startCycleDay,
+        dayCount: data.cycle.dayCount,
+      });
+    }
+  }
+  const sessions = [...(data.occupiedSessions ?? []), ...local];
+  return teachers
+    .map((teacher) => {
+      const notes = currentReady && slot
+        ? busyTeacherNotes(teacher.id, {
+          cycleDay: Number(dayText),
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          startDate: row.startDate,
+          endDate: row.endDate,
+          classCycleStart: data.startDate,
+          startCycleDay: data.startCycleDay,
+          dayCount: data.cycle.dayCount,
+        }, sessions, data.closedDates ?? [])
+        : [];
+      return { teacher, hint: notes.join("؛ ") };
+    })
+    .sort((a, b) => Number(Boolean(a.hint)) - Number(Boolean(b.hint)) || fullName(a.teacher).localeCompare(fullName(b.teacher), "fa"));
 }
 
 export default function ClassCyclePage() {
@@ -207,8 +263,15 @@ export default function ClassCyclePage() {
                                 onChange={(e) => updateRow(slotKey, row.key, { teacherId: e.target.value })}
                               >
                                 <option value="">بدون دبیر</option>
-                                {teachers.map((teacher) => (
-                                  <option key={teacher.id} value={teacher.id}>{fullName(teacher)}</option>
+                                {teacherChoices(data, teachers, grid, slotKey, row).map((choice) => (
+                                  <option
+                                    key={choice.teacher.id}
+                                    value={choice.teacher.id}
+                                    disabled={Boolean(choice.hint)}
+                                    data-hint={choice.hint}
+                                  >
+                                    {fullName(choice.teacher)}
+                                  </option>
                                 ))}
                               </Select>
                               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

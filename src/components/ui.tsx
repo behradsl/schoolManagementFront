@@ -94,11 +94,16 @@ export function Select({
   const [query, setQuery] = useState("");
   const [menuStyle, setMenuStyle] = useState<{ top: number; left: number; width: number; maxHeight: number; flip: boolean } | null>(null);
   const options = Children.toArray(children).flatMap((child) => {
-    if (!isValidElement<{ value?: string | number; children?: ReactNode }>(child) || child.type !== "option") return [];
-    return [{ value: String(child.props.value ?? ""), label: optionLabel(child.props.children) }];
+    if (!isValidElement<{ value?: string | number; children?: ReactNode; disabled?: boolean; "data-hint"?: string }>(child) || child.type !== "option") return [];
+    return [{
+      value: String(child.props.value ?? ""),
+      label: optionLabel(child.props.children),
+      disabled: Boolean(child.props.disabled),
+      hint: child.props["data-hint"] || "",
+    }];
   });
   const selected = options.find((option) => option.value === String(value ?? ""));
-  const visible = options.filter((option) => includesQuery(query, option.label));
+  const visible = options.filter((option) => includesQuery(query, option.label, option.hint));
 
   function placeMenu() {
     const rect = buttonRef.current?.getBoundingClientRect();
@@ -138,7 +143,8 @@ export function Select({
     };
   }, [open]);
 
-  function choose(next: string) {
+  function choose(next: string, optionDisabled?: boolean) {
+    if (optionDisabled) return;
     onChange?.({ target: { value: next }, currentTarget: { value: next } } as React.ChangeEvent<HTMLSelectElement>);
     setOpen(false);
     setQuery("");
@@ -171,7 +177,12 @@ export function Select({
           setOpen((current) => !current);
         }}
       >
-        <span className={selected ? "text-ink" : "text-muted"}>{selected?.label || "انتخاب کنید"}</span>
+        <span className="min-w-0">
+          <span className={cn("block truncate", selected?.disabled ? "text-muted blur-[0.4px]" : selected ? "text-ink" : "text-muted")}>
+            {selected?.label || "انتخاب کنید"}
+          </span>
+          {selected?.hint ? <span className="block truncate text-xs text-muted">{selected.hint}</span> : null}
+        </span>
         <span aria-hidden="true" className="text-muted">▾</span>
       </button>
       {open && menuStyle && createPortal(
@@ -204,14 +215,17 @@ export function Select({
                 key={`${option.value}:${option.label}`}
                 type="button"
                 role="option"
+                aria-disabled={option.disabled}
                 aria-selected={option.value === String(value ?? "")}
                 className={cn(
-                  "block w-full rounded-md px-2 py-2 text-start text-sm hover:bg-cream",
-                  option.value === String(value ?? "") && "bg-cream font-bold text-navy",
+                  "block w-full rounded-md px-2 py-2 text-start text-sm",
+                  option.disabled ? "cursor-not-allowed opacity-60 hover:bg-transparent" : "hover:bg-cream",
+                  option.value === String(value ?? "") && !option.disabled && "bg-cream font-bold text-navy",
                 )}
-                onClick={() => choose(option.value)}
+                onClick={() => choose(option.value, option.disabled)}
               >
-                {option.label || "—"}
+                <span className={cn(option.disabled && "blur-[0.45px] text-muted")}>{option.label || "—"}</span>
+                {option.hint ? <span className="mt-0.5 block text-xs leading-5 text-muted">{option.hint}</span> : null}
               </button>
             ))}
           </div>
