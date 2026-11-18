@@ -8,7 +8,7 @@ import { Alert, Button, Input, Loading, Modal, PageHeader, Select, Textarea, sta
 import { includesQuery } from "@/lib/search";
 import { Pager, usePagedItems } from "@/components/pager";
 import { cn } from "@/lib/cn";
-import { JUST_LABEL, STATUS_LABEL, fullName } from "@/lib/format";
+import { JUST_LABEL, STATUS_LABEL, compareByLastName, fullName } from "@/lib/format";
 
 type Status = "PRESENT" | "ABSENT" | "DELAY" | "RUSH";
 type Row = {
@@ -80,7 +80,9 @@ export default function AttendanceClient() {
   }
 
   const filteredStudents = useMemo(
-    () => (session?.students ?? []).filter((row) => includesQuery(studentQuery, fullName(row.student), row.student.nationalCode)),
+    () => (session?.students ?? [])
+      .filter((row) => includesQuery(studentQuery, fullName(row.student), row.student.nationalCode))
+      .sort((a, b) => compareByLastName(a.student, b.student)),
     [session, studentQuery],
   );
   const students = usePagedItems(filteredStudents, studentQuery);
