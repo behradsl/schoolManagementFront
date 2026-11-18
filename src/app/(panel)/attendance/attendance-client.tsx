@@ -19,13 +19,49 @@ type Row = {
     justification?: { type: string; note?: string | null } | null;
   } | null;
 };
+type DailyFactor = { id: string; name: string; description?: string | null; minGrade: number; maxGrade: number };
 type Session = {
   lesson: { courseName: string; class: { name: string }; timeSlot: { name: string; startTime: string; endTime: string }; teacher: { firstName: string; lastName: string } };
   date: string;
   students: Row[];
+  dailyFactors?: DailyFactor[];
+  factorGrades?: Array<{ factorId: string; studentId: string; value: number }>;
 };
 
 const STATUSES: Status[] = ["PRESENT", "ABSENT", "DELAY", "RUSH"];
+
+function FactorFields({
+  factors,
+  studentId,
+  values,
+  onChange,
+}: {
+  factors: DailyFactor[];
+  studentId: string;
+  values: Record<string, string>;
+  onChange: (key: string, value: string) => void;
+}) {
+  if (factors.length === 0) return null;
+  return (
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      {factors.map((factor) => (
+        <label key={factor.id} className="text-xs text-muted">
+          <span>{factor.name} ({factor.minGrade} تا {factor.maxGrade})</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min={factor.minGrade}
+            max={factor.maxGrade}
+            step="0.01"
+            className="mt-1 w-full rounded-md border border-line bg-white px-2 py-1.5 text-sm text-ink"
+            value={values[`${factor.id}:${studentId}`] ?? ""}
+            onChange={(event) => onChange(`${factor.id}:${studentId}`, event.target.value)}
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
 
 export default function AttendanceClient() {
   const search = useSearchParams();
@@ -36,6 +72,7 @@ export default function AttendanceClient() {
   const [justFor, setJustFor] = useState<string | null>(null);
   const [notifySms, setNotifySms] = useState(false);
   const [studentQuery, setStudentQuery] = useState("");
+  const [factorValues, setFactorValues] = useState<Record<string, string>>({});
   const { busy, error, success, run } = useBusy();
 
   useEffect(() => {
@@ -51,6 +88,11 @@ export default function AttendanceClient() {
         };
       }
       setRecords(next);
+      const grades: Record<string, string> = {};
+      for (const grade of data.factorGrades ?? []) {
+        grades[`${grade.factorId}:${grade.studentId}`] = String(grade.value);
+      }
+      setFactorValues(grades);
     }).catch(() => undefined);
   }, [lessonId, date]);
 
@@ -74,6 +116,14 @@ export default function AttendanceClient() {
           status: value.status,
           justificationType: value.status === "PRESENT" ? undefined : value.justificationType,
           justificationNote: value.justificationNote,
+        })),
+        factorGrades: (session?.dailyFactors ?? []).flatMap((factor) => (session?.students ?? []).map((row) => {
+          const raw = factorValues[`${factor.id}:${row.student.id}`] ?? "";
+          return {
+            factorId: factor.id,
+            studentId: row.student.id,
+            value: raw.trim() === "" ? null : Number(raw),
+          };
         })),
       }),
     }), "حضور و غیاب ذخیره شد");
@@ -146,6 +196,12 @@ export default function AttendanceClient() {
                   {rec?.justificationType ? JUST_LABEL[rec.justificationType] : "ثبت توجیه"}
                 </Button>
               )}
+              <FactorFields
+                factors={session.dailyFactors ?? []}
+                studentId={row.student.id}
+                values={factorValues}
+                onChange={(key, value) => setFactorValues({ ...factorValues, [key]: value })}
+              />
             </div>
           );
         })}
@@ -158,6 +214,7 @@ export default function AttendanceClient() {
               <th>کد ملی</th>
               <th>وضعیت</th>
               <th>توجیه</th>
+              {(session.dailyFactors ?? []).length > 0 && <th>نمره‌های روزانه</th>}
             </tr>
           </thead>
           <tbody>
@@ -192,6 +249,16 @@ export default function AttendanceClient() {
                       </Button>
                     ) : "-"}
                   </td>
+                  {(session.dailyFactors ?? []).length > 0 && (
+                    <td>
+                      <FactorFields
+                        factors={session.dailyFactors ?? []}
+                        studentId={row.student.id}
+                        values={factorValues}
+                        onChange={(key, value) => setFactorValues({ ...factorValues, [key]: value })}
+                      />
+                    </td>
+                  )}
                 </tr>
               );
             })}

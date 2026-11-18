@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   GraduationCap,
+  NotebookPen,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -35,6 +36,7 @@ const ALL_ITEMS = [
   { href: "/cycles", label: "سیکل آموزشی", icon: CalendarDays, roles: ["ADMIN"] },
   { href: "/schedule", label: "برنامه و حضور", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
   { href: "/reports", label: "گزارش‌ها", icon: BookOpen, roles: ["ADMIN", "TEACHER"] },
+  { href: "/grades", label: "عوامل نمره", icon: NotebookPen, roles: ["ADMIN", "TEACHER"] },
   { href: "/users", label: "کاربران", icon: Users, roles: ["ADMIN"] },
   { href: "/account", label: "حساب کاربری", icon: KeyRound, roles: ["ADMIN", "TEACHER"] },
 ];
