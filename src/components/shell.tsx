@@ -224,11 +224,16 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const items = useMemo(() => {
     if (!user) return [];
-    return ALL_ITEMS.flatMap((item) => {
-      if (item.kind === "link") return item.roles.includes(user.role) ? [item] : [];
+    const visible: NavEntry[] = [];
+    for (const item of ALL_ITEMS) {
+      if (item.kind === "link") {
+        if (item.roles.includes(user.role)) visible.push(item);
+        continue;
+      }
       const children = item.children.filter((child) => child.roles.includes(user.role));
-      return children.length ? [{ ...item, children }] : [];
-    });
+      if (children.length) visible.push({ ...item, children });
+    }
+    return visible;
   }, [user]);
 
   async function logout() {
