@@ -129,17 +129,20 @@ export function Select({
       setOpen(false);
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
     }
     window.addEventListener("mousedown", onPointer);
     window.addEventListener("resize", placeMenu);
     window.addEventListener("scroll", placeMenu, true);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("mousedown", onPointer);
       window.removeEventListener("resize", placeMenu);
       window.removeEventListener("scroll", placeMenu, true);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
 
@@ -242,21 +245,37 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  message,
+  messageType = "error",
 }: {
   open: boolean;
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  message?: string;
+  messageType?: "error" | "success";
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+  useEffect(() => {
+    if (!open || !message) return;
+    panelRef.current?.scrollTo({ top: 0 });
+  }, [open, message]);
+
   if (!open) return null;
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4"
-      onClick={onClose}
-      role="presentation"
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4" role="presentation">
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="dialog-title"
@@ -264,7 +283,6 @@ export function Modal({
           "official-card max-h-[90vh] w-full overflow-y-auto rounded-md p-6",
           wide ? "max-w-5xl" : "max-w-3xl",
         )}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
           <h3 id="dialog-title" className="text-lg font-bold text-navy">
@@ -274,6 +292,7 @@ export function Modal({
             بستن
           </Button>
         </div>
+        {message ? <Alert message={message} type={messageType} inline /> : null}
         {children}
       </div>
     </div>

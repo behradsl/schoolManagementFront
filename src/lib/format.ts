@@ -1,9 +1,19 @@
 import * as jalaali from "jalaali-js";
 
+const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+
 export function toEnglishDigits(value: string) {
   return value
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String(PERSIAN_DIGITS.indexOf(d)))
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+}
+
+export function toPersianDigits(value: string) {
+  return value.replace(/[0-9]/g, (digit) => PERSIAN_DIGITS[Number(digit)] ?? digit);
+}
+
+export function persianDateText(value: string) {
+  return value.replace(/\d{4}\/\d{2}(?:\/\d{2})?/g, (date) => toPersianDigits(date));
 }
 
 export function todayJalali() {

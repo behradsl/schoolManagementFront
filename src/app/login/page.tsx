@@ -16,6 +16,11 @@ export default function LoginPage() {
   const [schoolName, setSchoolName] = useState("سامانه مدیریت اطلاعات مدرسه");
 
   useEffect(() => {
+    const notice = sessionStorage.getItem("auth-message");
+    if (notice) {
+      sessionStorage.removeItem("auth-message");
+      setError(notice);
+    }
     api<{ name: string }>("/school")
       .then((school) => {
         if (school?.name) setSchoolName(school.name);

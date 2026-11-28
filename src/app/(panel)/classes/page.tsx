@@ -27,7 +27,7 @@ export default function ClassesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<SchoolClass | null>(null);
   const [form, setForm] = useState(empty);
-  const { busy, error, loading, run, loadData } = useBusy(true);
+  const { busy, error, success, loading, run, loadData } = useBusy(true);
 
   async function load() {
     await loadData(async () => {
@@ -63,7 +63,7 @@ export default function ClassesPage() {
       else await api("/classes", { method: "POST", body: JSON.stringify(form) });
       setOpen(false);
       await load();
-    });
+    }, editing ? "کلاس ویرایش شد" : "کلاس ذخیره شد");
   }
 
   return (
@@ -81,6 +81,7 @@ export default function ClassesPage() {
         </Select>
       </div>
       <Alert message={error} />
+      {success && <Alert message={success} type="success" />}
       {years.length === 0 && !loading && (
         <Alert message="ابتدا از بخش مدرسه و سال تحصیلی، یک سال تحصیلی تعریف کنید." />
       )}

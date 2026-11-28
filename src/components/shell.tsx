@@ -25,24 +25,72 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { cn } from "@/lib/cn";
 import { setNavPending, subscribeNavPending } from "@/lib/nav-progress";
 
-const ADMIN_ONLY = ["/students", "/teachers", "/classes", "/cycles", "/users", "/class-cycles", "/school"];
+const ADMIN_ONLY = ["/students", "/teachers", "/classes", "/cycles", "/users", "/class-cycles", "/school", "/manager-factors"];
 
-const ALL_ITEMS = [
-  { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard, roles: ["ADMIN", "TEACHER"] },
-  { href: "/school", label: "مدرسه و سال تحصیلی", icon: Building2, roles: ["ADMIN"] },
-  { href: "/students", label: "دانش‌آموزان", icon: GraduationCap, roles: ["ADMIN"] },
-  { href: "/teachers", label: "دبیران", icon: UserSquare2, roles: ["ADMIN"] },
-  { href: "/classes", label: "کلاس‌ها", icon: School, roles: ["ADMIN"] },
-  { href: "/cycles", label: "سیکل آموزشی", icon: CalendarDays, roles: ["ADMIN"] },
-  { href: "/schedule", label: "برنامه و حضور", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
-  { href: "/reports", label: "گزارش‌ها", icon: BookOpen, roles: ["ADMIN", "TEACHER"] },
-  { href: "/grades", label: "عوامل نمره", icon: NotebookPen, roles: ["ADMIN", "TEACHER"] },
-  { href: "/users", label: "کاربران", icon: Users, roles: ["ADMIN"] },
-  { href: "/account", label: "حساب کاربری", icon: KeyRound, roles: ["ADMIN", "TEACHER"] },
+type NavLink = { kind: "link"; href: string; label: string; icon: typeof LayoutDashboard; roles: string[] };
+type NavGroup = { kind: "group"; label: string; icon: typeof LayoutDashboard; children: NavLink[] };
+type NavEntry = NavLink | NavGroup;
+
+const ALL_ITEMS: NavEntry[] = [
+  { kind: "link", href: "/dashboard", label: "داشبورد", icon: LayoutDashboard, roles: ["ADMIN", "TEACHER"] },
+  { kind: "link", href: "/school", label: "مدرسه و سال تحصیلی", icon: Building2, roles: ["ADMIN"] },
+  { kind: "link", href: "/students", label: "دانش‌آموزان", icon: GraduationCap, roles: ["ADMIN"] },
+  { kind: "link", href: "/teachers", label: "دبیران", icon: UserSquare2, roles: ["ADMIN"] },
+  { kind: "link", href: "/classes", label: "کلاس‌ها", icon: School, roles: ["ADMIN"] },
+  { kind: "link", href: "/cycles", label: "سیکل آموزشی", icon: CalendarDays, roles: ["ADMIN"] },
+  { kind: "link", href: "/schedule", label: "برنامه و حضور", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
+  {
+    kind: "group",
+    label: "گزارش",
+    icon: BookOpen,
+    children: [
+      { kind: "link", href: "/reports", label: "حضور و غیاب", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
+      { kind: "link", href: "/reports/cards", label: "کارنامه", icon: NotebookPen, roles: ["ADMIN"] },
+      { kind: "link", href: "/reports/cards", label: "خروجی نمره‌ها", icon: NotebookPen, roles: ["TEACHER"] },
+    ],
+  },
+  { kind: "link", href: "/grades", label: "عوامل نمره", icon: NotebookPen, roles: ["ADMIN", "TEACHER"] },
+  { kind: "link", href: "/manager-factors", label: "عوامل مدیر", icon: NotebookPen, roles: ["ADMIN"] },
+  { kind: "link", href: "/users", label: "کاربران", icon: Users, roles: ["ADMIN"] },
+  { kind: "link", href: "/account", label: "حساب کاربری", icon: KeyRound, roles: ["ADMIN", "TEACHER"] },
 ];
 
 function isActivePath(pathname: string, href: string) {
+  if (href === "/reports") return pathname === "/reports";
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function NavLinkItem({
+  item,
+  pathname,
+  pendingHref,
+  onNavigate,
+  nested,
+}: {
+  item: NavLink;
+  pathname: string;
+  pendingHref?: string | null;
+  onNavigate?: (href: string) => void;
+  nested?: boolean;
+}) {
+  const active = pendingHref ? pendingHref === item.href : isActivePath(pathname, item.href);
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      prefetch
+      aria-current={active ? "page" : undefined}
+      onClick={() => onNavigate?.(item.href)}
+      className={cn(
+        "flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold",
+        nested && "min-h-10 ps-9",
+        active ? "bg-gold text-navy" : "text-white/85 hover:bg-white/10 hover:text-white",
+      )}
+    >
+      <Icon size={nested ? 16 : 18} aria-hidden="true" />
+      {item.label}
+    </Link>
+  );
 }
 
 function NavItems({
@@ -51,7 +99,7 @@ function NavItems({
   pendingHref,
   onNavigate,
 }: {
-  items: typeof ALL_ITEMS;
+  items: NavEntry[];
   pathname: string;
   pendingHref?: string | null;
   onNavigate?: (href: string) => void;
@@ -59,25 +107,24 @@ function NavItems({
   return (
     <nav aria-label="منوی اصلی" className="flex flex-1 flex-col gap-1 p-3">
       {items.map((item) => {
-        const active = pendingHref
-          ? pendingHref === item.href
-          : isActivePath(pathname, item.href);
-        const Icon = item.icon;
+        if (item.kind === "group") {
+          const Icon = item.icon;
+          return (
+            <div key={item.label} className="mt-1">
+              <div className="flex min-h-11 items-center gap-3 px-3 py-2 text-sm font-bold text-gold">
+                <Icon size={18} aria-hidden="true" />
+                {item.label}
+              </div>
+              <div className="flex flex-col gap-1">
+                {item.children.map((child) => (
+                  <NavLinkItem key={child.label} item={child} pathname={pathname} pendingHref={pendingHref} onNavigate={onNavigate} nested />
+                ))}
+              </div>
+            </div>
+          );
+        }
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            prefetch
-            aria-current={active ? "page" : undefined}
-            onClick={() => onNavigate?.(item.href)}
-            className={cn(
-              "flex min-h-11 items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold",
-              active ? "bg-gold text-navy" : "text-white/85 hover:bg-white/10 hover:text-white",
-            )}
-          >
-            <Icon size={18} aria-hidden="true" />
-            {item.label}
-          </Link>
+          <NavLinkItem key={item.href} item={item} pathname={pathname} pendingHref={pendingHref} onNavigate={onNavigate} />
         );
       })}
     </nav>
@@ -175,10 +222,14 @@ export function Shell({ children }: { children: ReactNode }) {
     setNavPending(true);
   }
 
-  const items = useMemo(
-    () => ALL_ITEMS.filter((item) => user && item.roles.includes(user.role)),
-    [user],
-  );
+  const items = useMemo(() => {
+    if (!user) return [];
+    return ALL_ITEMS.flatMap((item) => {
+      if (item.kind === "link") return item.roles.includes(user.role) ? [item] : [];
+      const children = item.children.filter((child) => child.roles.includes(user.role));
+      return children.length ? [{ ...item, children }] : [];
+    });
+  }, [user]);
 
   async function logout() {
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);

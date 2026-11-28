@@ -9,6 +9,7 @@ import { includesQuery } from "@/lib/search";
 import { Pager, usePagedItems } from "@/components/pager";
 import { cn } from "@/lib/cn";
 import { JUST_LABEL, STATUS_LABEL, compareByLastName, fullName } from "@/lib/format";
+import { liveValues, rangeLabel, rangeWarning, type FormulaFactor } from "@/lib/grade-formula";
 
 type Status = "PRESENT" | "ABSENT" | "DELAY" | "RUSH";
 type Row = {
@@ -19,7 +20,7 @@ type Row = {
     justification?: { type: string; note?: string | null } | null;
   } | null;
 };
-type DailyFactor = { id: string; name: string; description?: string | null; minGrade: number; maxGrade: number };
+type DailyFactor = FormulaFactor & { description?: string | null };
 type Session = {
   lesson: { courseName: string; class: { name: string }; timeSlot: { name: string; startTime: string; endTime: string }; teacher: { firstName: string; lastName: string } };
   date: string;
@@ -42,18 +43,41 @@ function FactorFields({
   onChange: (key: string, value: string) => void;
 }) {
   if (factors.length === 0) return null;
+  const numbers = new Map<string, number>();
+  for (const factor of factors) {
+    if (factor.kind === "CALCULATED") continue;
+    const raw = values[`${factor.id}:${studentId}`] ?? "";
+    const value = raw.trim() === "" ? null : Number(raw);
+    if (value != null && !Number.isNaN(value)) numbers.set(factor.id, value);
+  }
+  const calculated = liveValues(factors, numbers, new Map(), "day");
+  const ordered = [...factors].sort((a, b) => Number(a.kind === "CALCULATED") - Number(b.kind === "CALCULATED"));
   return (
     <div className="mt-3 grid gap-2 sm:grid-cols-2">
-      {factors.map((factor) => (
+      {ordered.map((factor) => factor.kind === "CALCULATED" ? (
+        <div key={factor.id} className="text-xs text-muted">
+          <span>{factor.name} (محاسباتی)</span>
+          <div
+            className={cn(
+              "mt-1 rounded-md px-2 py-1.5 text-sm",
+              rangeWarning(factor, calculated.get(factor.id) ?? null)
+                ? "border-2 border-red-600 bg-red-50 text-red-800"
+                : "border border-line bg-cream text-ink",
+            )}
+            title={rangeWarning(factor, calculated.get(factor.id) ?? null) || undefined}
+          >
+            {calculated.get(factor.id) ?? "-"}
+          </div>
+        </div>
+      ) : (
         <label key={factor.id} className="text-xs text-muted">
-          <span>{factor.name} ({factor.minGrade} تا {factor.maxGrade})</span>
+          <span>{factor.name} ({rangeLabel(factor.minGrade, factor.maxGrade)})</span>
           <input
             type="number"
             inputMode="decimal"
-            min={factor.minGrade}
-            max={factor.maxGrade}
             step="0.01"
-            className="mt-1 w-full rounded-md border border-line bg-white px-2 py-1.5 text-sm text-ink"
+            className={`mt-1 w-full rounded-md px-2 py-1.5 text-sm ${rangeWarning(factor, values[`${factor.id}:${studentId}`]?.trim() ? Number(values[`${factor.id}:${studentId}`]) : null) ? "border-2 border-red-600 bg-red-50 text-red-800" : "border border-line bg-white text-ink"}`}
+            title={rangeWarning(factor, values[`${factor.id}:${studentId}`]?.trim() ? Number(values[`${factor.id}:${studentId}`]) : null) || undefined}
             value={values[`${factor.id}:${studentId}`] ?? ""}
             onChange={(event) => onChange(`${factor.id}:${studentId}`, event.target.value)}
           />
@@ -73,7 +97,10 @@ export default function AttendanceClient() {
   const [notifySms, setNotifySms] = useState(false);
   const [studentQuery, setStudentQuery] = useState("");
   const [factorValues, setFactorValues] = useState<Record<string, string>>({});
-  const { busy, error, success, run } = useBusy();
+  const [gradesOpen, setGradesOpen] = useState(false);
+  const [gradesMessage, setGradesMessage] = useState("");
+  const [justMessage, setJustMessage] = useState("");
+  const { busy, error, success, run, setSuccess, setError } = useBusy();
 
   useEffect(() => {
     if (!lessonId || !date) return;
@@ -104,8 +131,33 @@ export default function AttendanceClient() {
     };
   }, [records]);
 
+  function closeGrades() {
+    setGradesOpen(false);
+    setGradesMessage("");
+  }
+
+  function closeJustification() {
+    setJustFor(null);
+    setJustMessage("");
+  }
+
+  function openJustification(studentId: string) {
+    setJustMessage("");
+    setJustFor(studentId);
+  }
+
+  function confirmJustification() {
+    const chosen = justFor ? records[justFor]?.justificationType : "";
+    setJustFor(null);
+    setJustMessage("");
+    setSuccess(chosen ? "توجیه در فهرست ثبت شد" : "توجیه از فهرست برداشته شد");
+  }
+
   async function save() {
-    await run(() => api("/attendance/bulk", {
+    const savingGrades = gradesOpen;
+    setGradesMessage("");
+    try {
+      await run(() => api("/attendance/bulk", {
       method: "PUT",
       body: JSON.stringify({
         lessonId,
@@ -117,16 +169,37 @@ export default function AttendanceClient() {
           justificationType: value.status === "PRESENT" ? undefined : value.justificationType,
           justificationNote: value.justificationNote,
         })),
-        factorGrades: (session?.dailyFactors ?? []).flatMap((factor) => (session?.students ?? []).map((row) => {
-          const raw = factorValues[`${factor.id}:${row.student.id}`] ?? "";
-          return {
-            factorId: factor.id,
-            studentId: row.student.id,
-            value: raw.trim() === "" ? null : Number(raw),
-          };
-        })),
+        factorGrades: (session?.students ?? []).flatMap((row) => {
+          const factors = session?.dailyFactors ?? [];
+          const numbers = new Map<string, number>();
+          for (const factor of factors) {
+            if (factor.kind === "CALCULATED") continue;
+            const raw = factorValues[`${factor.id}:${row.student.id}`] ?? "";
+            const value = raw.trim() === "" ? null : Number(raw);
+            if (value != null && !Number.isNaN(value)) numbers.set(factor.id, value);
+          }
+          const calculated = liveValues(factors, numbers, new Map(), "day");
+          return factors.map((factor) => {
+            if (factor.kind === "CALCULATED") {
+              return { factorId: factor.id, studentId: row.student.id, value: calculated.get(factor.id) ?? null };
+            }
+            const raw = factorValues[`${factor.id}:${row.student.id}`] ?? "";
+            return {
+              factorId: factor.id,
+              studentId: row.student.id,
+              value: raw.trim() === "" ? null : Number(raw),
+            };
+          });
+        }),
       }),
-    }), "حضور و غیاب ذخیره شد");
+    }));
+      setSuccess(savingGrades ? "نمره‌های روزانه ذخیره شد" : "حضور و غیاب ذخیره شد");
+      if (savingGrades) setGradesOpen(false);
+    } catch (caught) {
+      if (!savingGrades) return;
+      setError("");
+      setGradesMessage(caught instanceof Error ? caught.message : "خطا");
+    }
   }
 
   const filteredStudents = useMemo(
@@ -162,6 +235,9 @@ export default function AttendanceClient() {
           <input type="checkbox" checked={notifySms} onChange={(e) => setNotifySms(e.target.checked)} />
           اطلاع‌رسانی پیامکی غیبت غیرموجه به والدین
         </label>
+        {(session.dailyFactors ?? []).some((factor) => factor.kind !== "CALCULATED") && (
+          <Button variant="outline" onClick={() => { setGradesMessage(""); setGradesOpen(true); }}>نمره‌های روزانه</Button>
+        )}
       </div>
       {session.students.length > 0 && (
         <div className="mb-3 max-w-sm">
@@ -192,16 +268,10 @@ export default function AttendanceClient() {
                 ))}
               </div>
               {rec?.status !== "PRESENT" && (
-                <Button variant="outline" className="mt-3 w-full" onClick={() => setJustFor(row.student.id)}>
+                <Button variant="outline" className="mt-3 w-full" onClick={() => openJustification(row.student.id)}>
                   {rec?.justificationType ? JUST_LABEL[rec.justificationType] : "ثبت توجیه"}
                 </Button>
               )}
-              <FactorFields
-                factors={session.dailyFactors ?? []}
-                studentId={row.student.id}
-                values={factorValues}
-                onChange={(key, value) => setFactorValues({ ...factorValues, [key]: value })}
-              />
             </div>
           );
         })}
@@ -214,7 +284,6 @@ export default function AttendanceClient() {
               <th>کد ملی</th>
               <th>وضعیت</th>
               <th>توجیه</th>
-              {(session.dailyFactors ?? []).length > 0 && <th>نمره‌های روزانه</th>}
             </tr>
           </thead>
           <tbody>
@@ -244,21 +313,11 @@ export default function AttendanceClient() {
                   </td>
                   <td>
                     {rec?.status !== "PRESENT" ? (
-                      <Button variant="outline" onClick={() => setJustFor(row.student.id)}>
+                      <Button variant="outline" onClick={() => openJustification(row.student.id)}>
                         {rec?.justificationType ? JUST_LABEL[rec.justificationType] : "ثبت توجیه"}
                       </Button>
                     ) : "-"}
                   </td>
-                  {(session.dailyFactors ?? []).length > 0 && (
-                    <td>
-                      <FactorFields
-                        factors={session.dailyFactors ?? []}
-                        studentId={row.student.id}
-                        values={factorValues}
-                        onChange={(key, value) => setFactorValues({ ...factorValues, [key]: value })}
-                      />
-                    </td>
-                  )}
                 </tr>
               );
             })}
@@ -266,7 +325,26 @@ export default function AttendanceClient() {
         </table>
       </div>
       <Pager page={students.page} pageCount={students.pageCount} from={students.from} to={students.to} total={students.total} onPage={students.setPage} />
-      <Modal open={!!justFor} title="توجیه غیبت / تأخیر / تعجیل" onClose={() => setJustFor(null)}>
+      <Modal open={gradesOpen} title={`نمره‌های روزانه ${session.date}`} message={gradesMessage} onClose={closeGrades} wide>
+        <div className="space-y-3">
+          {[...session.students].sort((a, b) => compareByLastName(a.student, b.student)).map((row) => (
+            <div key={row.student.id} className="rounded-md border border-line p-3">
+              <div className="font-bold text-navy">{fullName(row.student)}</div>
+              <FactorFields
+                factors={session.dailyFactors ?? []}
+                studentId={row.student.id}
+                values={factorValues}
+                onChange={(key, value) => setFactorValues({ ...factorValues, [key]: value })}
+              />
+            </div>
+          ))}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={closeGrades}>بستن</Button>
+            <Button onClick={save} disabled={busy}>ذخیره</Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal open={!!justFor} title="توجیه غیبت / تأخیر / تعجیل" message={justMessage} onClose={closeJustification}>
         {justFor && (
           <div className="space-y-3">
             <Select
@@ -285,7 +363,7 @@ export default function AttendanceClient() {
               onChange={(e) => setRecords({ ...records, [justFor]: { ...records[justFor], justificationNote: e.target.value } })}
             />
             <div className="flex justify-end">
-              <Button onClick={() => setJustFor(null)}>تأیید</Button>
+              <Button onClick={confirmJustification}>تأیید</Button>
             </div>
           </div>
         )}
