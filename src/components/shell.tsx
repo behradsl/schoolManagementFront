@@ -7,11 +7,13 @@ import {
   BookOpen,
   Building2,
   CalendarDays,
+  ChevronDown,
   ClipboardCheck,
   GraduationCap,
   NotebookPen,
   KeyRound,
   LayoutDashboard,
+  MessageSquare,
   LogOut,
   Menu,
   School,
@@ -25,33 +27,51 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { cn } from "@/lib/cn";
 import { setNavPending, subscribeNavPending } from "@/lib/nav-progress";
 
-const ADMIN_ONLY = ["/students", "/teachers", "/classes", "/cycles", "/users", "/class-cycles", "/school", "/manager-factors"];
+const ADMIN_ONLY = ["/students", "/teachers", "/classes", "/cycles", "/users", "/class-cycles", "/school", "/manager-factors", "/sms"];
 
 type NavLink = { kind: "link"; href: string; label: string; icon: typeof LayoutDashboard; roles: string[] };
-type NavGroup = { kind: "group"; label: string; icon: typeof LayoutDashboard; children: NavLink[] };
+type NavGroup = { kind: "group"; id: string; label: string; icon: typeof LayoutDashboard; children: NavLink[] };
 type NavEntry = NavLink | NavGroup;
 
 const ALL_ITEMS: NavEntry[] = [
   { kind: "link", href: "/dashboard", label: "داشبورد", icon: LayoutDashboard, roles: ["ADMIN", "TEACHER"] },
-  { kind: "link", href: "/school", label: "مدرسه و سال تحصیلی", icon: Building2, roles: ["ADMIN"] },
-  { kind: "link", href: "/students", label: "دانش‌آموزان", icon: GraduationCap, roles: ["ADMIN"] },
-  { kind: "link", href: "/teachers", label: "دبیران", icon: UserSquare2, roles: ["ADMIN"] },
-  { kind: "link", href: "/classes", label: "کلاس‌ها", icon: School, roles: ["ADMIN"] },
-  { kind: "link", href: "/cycles", label: "سیکل آموزشی", icon: CalendarDays, roles: ["ADMIN"] },
+  {
+    kind: "group",
+    id: "base",
+    label: "اطلاعات پایه",
+    icon: Building2,
+    children: [
+      { kind: "link", href: "/school", label: "مدرسه و سال تحصیلی", icon: Building2, roles: ["ADMIN"] },
+      { kind: "link", href: "/students", label: "دانش‌آموزان", icon: GraduationCap, roles: ["ADMIN"] },
+      { kind: "link", href: "/teachers", label: "دبیران", icon: UserSquare2, roles: ["ADMIN"] },
+      { kind: "link", href: "/classes", label: "کلاس‌ها", icon: School, roles: ["ADMIN"] },
+      { kind: "link", href: "/cycles", label: "سیکل آموزشی", icon: CalendarDays, roles: ["ADMIN"] },
+      { kind: "link", href: "/users", label: "کاربران", icon: Users, roles: ["ADMIN"] },
+    ],
+  },
   { kind: "link", href: "/schedule", label: "برنامه و حضور", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
   {
     kind: "group",
+    id: "reports",
     label: "گزارش",
     icon: BookOpen,
     children: [
       { kind: "link", href: "/reports", label: "حضور و غیاب", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
       { kind: "link", href: "/reports/cards", label: "کارنامه", icon: NotebookPen, roles: ["ADMIN"] },
+      { kind: "link", href: "/sms", label: "پیامک", icon: MessageSquare, roles: ["ADMIN"] },
       { kind: "link", href: "/reports/cards", label: "خروجی نمره‌ها", icon: NotebookPen, roles: ["TEACHER"] },
     ],
   },
-  { kind: "link", href: "/grades", label: "عوامل نمره", icon: NotebookPen, roles: ["ADMIN", "TEACHER"] },
-  { kind: "link", href: "/manager-factors", label: "عوامل مدیر", icon: NotebookPen, roles: ["ADMIN"] },
-  { kind: "link", href: "/users", label: "کاربران", icon: Users, roles: ["ADMIN"] },
+  {
+    kind: "group",
+    id: "factors",
+    label: "نمره دهی",
+    icon: NotebookPen,
+    children: [
+      { kind: "link", href: "/grades", label: "عوامل نمره", icon: NotebookPen, roles: ["ADMIN", "TEACHER"] },
+      { kind: "link", href: "/manager-factors", label: "عوامل مدیر", icon: NotebookPen, roles: ["ADMIN"] },
+    ],
+  },
   { kind: "link", href: "/account", label: "حساب کاربری", icon: KeyRound, roles: ["ADMIN", "TEACHER"] },
 ];
 
@@ -93,6 +113,56 @@ function NavLinkItem({
   );
 }
 
+function groupHasCurrent(group: NavGroup, pathname: string, pendingHref?: string | null) {
+  return group.children.some((child) => (pendingHref ? pendingHref === child.href : isActivePath(pathname, child.href)));
+}
+
+function NavGroupItem({
+  group,
+  pathname,
+  pendingHref,
+  onNavigate,
+}: {
+  group: NavGroup;
+  pathname: string;
+  pendingHref?: string | null;
+  onNavigate?: (href: string) => void;
+}) {
+  const current = groupHasCurrent(group, pathname, pendingHref);
+  const [open, setOpen] = useState(current);
+  useEffect(() => {
+    if (current) setOpen(true);
+  }, [current]);
+  const Icon = group.icon;
+  const panelId = `nav-${group.id}`;
+
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((value) => !value)}
+        className={cn(
+          "flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold",
+          current ? "text-gold" : "text-white/85 hover:bg-white/10 hover:text-white",
+        )}
+      >
+        <Icon size={18} aria-hidden="true" />
+        <span className="min-w-0 flex-1 text-start">{group.label}</span>
+        <ChevronDown size={16} aria-hidden="true" className={cn("shrink-0 transition-transform", open && "rotate-180")} />
+      </button>
+      {open ? (
+        <div id={panelId} className="mt-1 flex flex-col gap-1">
+          {group.children.map((child) => (
+            <NavLinkItem key={child.label} item={child} pathname={pathname} pendingHref={pendingHref} onNavigate={onNavigate} nested />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function NavItems({
   items,
   pathname,
@@ -105,28 +175,14 @@ function NavItems({
   onNavigate?: (href: string) => void;
 }) {
   return (
-    <nav aria-label="منوی اصلی" className="flex flex-1 flex-col gap-1 p-3">
-      {items.map((item) => {
-        if (item.kind === "group") {
-          const Icon = item.icon;
-          return (
-            <div key={item.label} className="mt-1">
-              <div className="flex min-h-11 items-center gap-3 px-3 py-2 text-sm font-bold text-gold">
-                <Icon size={18} aria-hidden="true" />
-                {item.label}
-              </div>
-              <div className="flex flex-col gap-1">
-                {item.children.map((child) => (
-                  <NavLinkItem key={child.label} item={child} pathname={pathname} pendingHref={pendingHref} onNavigate={onNavigate} nested />
-                ))}
-              </div>
-            </div>
-          );
-        }
-        return (
+    <nav aria-label="منوی اصلی" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
+      {items.map((item) => (
+        item.kind === "group" ? (
+          <NavGroupItem key={item.id} group={item} pathname={pathname} pendingHref={pendingHref} onNavigate={onNavigate} />
+        ) : (
           <NavLinkItem key={item.href} item={item} pathname={pathname} pendingHref={pendingHref} onNavigate={onNavigate} />
-        );
-      })}
+        )
+      ))}
     </nav>
   );
 }
@@ -138,7 +194,7 @@ function MenuUser({ user, onLogout }: { user: AuthUser; onLogout: () => void }) 
     : user.username;
 
   return (
-    <div className="mt-auto border-t border-white/15 p-3">
+    <div className="shrink-0 border-t border-white/15 p-3">
       <div className="mb-3 rounded-md bg-white/10 px-3 py-2.5">
         <div className="font-bold text-gold">{personName}</div>
         <div className="text-xs text-white/75">{roleLabel}</div>
@@ -251,8 +307,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <a href="#main-content" className="sr-only focus:inset-s-4 focus:top-4">
         پرش به محتوا
       </a>
-      <aside className="fixed inset-s-0 inset-y-0 z-30 hidden w-64 flex-col bg-navy text-white lg:flex">
-        <div className="border-b border-white/10 px-5 py-6">
+      <aside className="fixed inset-s-0 inset-y-0 z-30 hidden h-dvh w-64 flex-col overflow-hidden bg-navy text-white lg:flex">
+        <div className="shrink-0 border-b border-white/10 px-5 py-6">
           <div className="text-xs tracking-wide text-gold">سامانه مدیریت مدرسه</div>
           <div className="mt-2 text-lg font-bold leading-7">{schoolName}</div>
         </div>

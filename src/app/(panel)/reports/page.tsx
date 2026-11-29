@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { api, downloadFile, getStoredUser } from "@/lib/api";
-import { Alert, Button, Input, Loading, PageHeader, Select, useBusy } from "@/components/ui";
+import { Alert, Button, Input, Loading, Modal, PageHeader, Select, Textarea, useBusy } from "@/components/ui";
 import { JalaliDatePicker } from "@/components/jalali-date-picker";
 import { ResponsiveRecords } from "@/components/responsive-records";
-import { fullName } from "@/lib/format";
+import { JUST_LABEL, fullName } from "@/lib/format";
 
 type ReportMode = "all" | "absent";
 
@@ -14,13 +15,14 @@ type Report = {
   rows: Array<{
     id: string;
     date: string;
+    status: string;
     statusLabel: string;
     courseName: string;
     student: { firstName: string; lastName: string; nationalCode: string };
     class: { name: string };
     teacher: { firstName: string; lastName: string };
     timeSlot: { name: string; startTime: string; endTime: string };
-    justification?: { typeLabel: string } | null;
+    justification?: { type: string; typeLabel: string; note?: string | null } | null;
   }>;
 };
 
@@ -43,7 +45,12 @@ export default function ReportsPage() {
   const [teachers, setTeachers] = useState<Array<{ id: string; firstName: string; lastName: string }>>([]);
   const [options, setOptions] = useState<ReportOptions>({ students: [], timeSlots: [] });
   const [data, setData] = useState<Report | null>(null);
-  const { error, loading, loadData } = useBusy(true);
+  const [justFor, setJustFor] = useState<Report["rows"][number] | null>(null);
+  const [justType, setJustType] = useState("");
+  const [justNote, setJustNote] = useState("");
+  const [justMessage, setJustMessage] = useState("");
+  const router = useRouter();
+  const { error, success, setError, setSuccess, loading, loadData, run } = useBusy(true);
 
   useEffect(() => {
     const stored = getStoredUser();
@@ -76,6 +83,45 @@ export default function ReportsPage() {
 
   useEffect(() => { load().catch(() => undefined); }, [mode]);
 
+  function openJustification(row: Report["rows"][number]) {
+    setJustMessage("");
+    setJustType(row.justification?.type || "");
+    setJustNote(row.justification?.note || "");
+    setJustFor(row);
+  }
+
+  async function saveJustification() {
+    if (!justFor) return;
+    setJustMessage("");
+    try {
+      if (!justType) {
+        await run(() => api(`/attendance/${justFor.id}/justification`, { method: "DELETE" }));
+        setSuccess("توجیه برداشته شد");
+      } else {
+        await run(() => api(`/attendance/${justFor.id}/justification`, {
+          method: "POST",
+          body: JSON.stringify({ type: justType, note: justNote }),
+        }));
+        setSuccess("توجیه ثبت شد");
+      }
+      setJustFor(null);
+      await load();
+    } catch (caught) {
+      setError("");
+      setJustMessage(caught instanceof Error ? caught.message : "خطا");
+    }
+  }
+
+  function openAbsenceSms() {
+    const ids = (data?.rows ?? []).filter((row) => row.status === "ABSENT").map((row) => row.id);
+    if (!ids.length) {
+      setError("غیبتی در این فهرست برای ارسال نیست");
+      return;
+    }
+    sessionStorage.setItem("sms-record-ids", JSON.stringify(ids.slice(0, 200)));
+    router.push("/sms?template=absence");
+  }
+
   const filePrefix = mode === "absent" ? "absence-report" : "attendance-report";
 
   return (
@@ -85,12 +131,14 @@ export default function ReportsPage() {
         subtitle="بر اساس بازه تاریخ، ساعت آموزشی، کلاس، دبیر و دانش‌آموز — خروجی PDF و اکسل"
         actions={
           <>
+            {role === "ADMIN" && <Button variant="outline" onClick={openAbsenceSms}>ارسال پیامک غیبت</Button>}
             <Button variant="outline" onClick={() => downloadFile(`/reports/attendance/excel?${query()}`, `${filePrefix}.xlsx`)}>خروجی اکسل</Button>
             <Button onClick={() => downloadFile(`/reports/attendance/pdf?${query()}`, `${filePrefix}.pdf`)}>خروجی PDF</Button>
           </>
         }
       />
       <Alert message={error} />
+      {success && <Alert message={success} type="success" />}
       <div className="mb-4 flex flex-wrap gap-2">
         <Button variant={mode === "all" ? "primary" : "outline"} onClick={() => { setMode("all"); }}>همه وضعیت‌ها</Button>
         <Button variant={mode === "absent" ? "primary" : "outline"} onClick={() => { setMode("absent"); }}>فقط غیبت</Button>
@@ -163,8 +211,30 @@ export default function ReportsPage() {
           { id: "status", header: "وضعیت", cell: (row) => row.statusLabel },
           { id: "just", header: "توجیه", cell: (row) => row.justification?.typeLabel || "-" },
         ]}
+        actions={role === "ADMIN" ? (row) => (
+          row.status === "PRESENT" ? null : (
+            <Button variant="outline" onClick={() => openJustification(row)}>
+              {row.justification ? "ویرایش توجیه" : "ثبت توجیه"}
+            </Button>
+          )
+        ) : undefined}
       />
       )}
+      <Modal open={!!justFor} title="توجیه غیبت / تأخیر / تعجیل" message={justMessage} onClose={() => { setJustFor(null); setJustMessage(""); }}>
+        <div className="space-y-3">
+          <Select label="نوع توجیه" value={justType} onChange={(event) => setJustType(event.target.value)}>
+            <option value="">بدون توجیه</option>
+            {Object.entries(JUST_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </Select>
+          <Textarea label="توضیحات" value={justNote} onChange={(event) => setJustNote(event.target.value)} />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => { setJustFor(null); setJustMessage(""); }}>انصراف</Button>
+            <Button onClick={saveJustification}>ذخیره</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

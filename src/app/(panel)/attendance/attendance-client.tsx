@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { Alert, Button, Input, Loading, Modal, PageHeader, Select, Textarea, statusButtonClass, useBusy } from "@/components/ui";
+import { Alert, Button, Input, Loading, Modal, PageHeader, statusButtonClass, useBusy } from "@/components/ui";
 import { includesQuery } from "@/lib/search";
 import { Pager, usePagedItems } from "@/components/pager";
 import { cn } from "@/lib/cn";
-import { JUST_LABEL, STATUS_LABEL, compareByLastName, fullName } from "@/lib/format";
+import { STATUS_LABEL, compareByLastName, fullName } from "@/lib/format";
 import { liveValues, rangeLabel, rangeWarning, type FormulaFactor } from "@/lib/grade-formula";
 
 type Status = "PRESENT" | "ABSENT" | "DELAY" | "RUSH";
@@ -92,14 +92,11 @@ export default function AttendanceClient() {
   const lessonId = search.get("lessonId") || "";
   const date = search.get("date") || "";
   const [session, setSession] = useState<Session | null>(null);
-  const [records, setRecords] = useState<Record<string, { status: Status; justificationType?: string; justificationNote?: string }>>({});
-  const [justFor, setJustFor] = useState<string | null>(null);
-  const [notifySms, setNotifySms] = useState(false);
+  const [records, setRecords] = useState<Record<string, Status>>({});
   const [studentQuery, setStudentQuery] = useState("");
   const [factorValues, setFactorValues] = useState<Record<string, string>>({});
   const [gradesOpen, setGradesOpen] = useState(false);
   const [gradesMessage, setGradesMessage] = useState("");
-  const [justMessage, setJustMessage] = useState("");
   const { busy, error, success, run, setSuccess, setError } = useBusy();
 
   useEffect(() => {
@@ -108,11 +105,7 @@ export default function AttendanceClient() {
       setSession(data);
       const next: typeof records = {};
       for (const row of data.students) {
-        next[row.student.id] = {
-          status: row.attendance?.status || "PRESENT",
-          justificationType: row.attendance?.justification?.type,
-          justificationNote: row.attendance?.justification?.note || "",
-        };
+        next[row.student.id] = row.attendance?.status || "PRESENT";
       }
       setRecords(next);
       const grades: Record<string, string> = {};
@@ -126,31 +119,14 @@ export default function AttendanceClient() {
   const counts = useMemo(() => {
     const values = Object.values(records);
     return {
-      present: values.filter((v) => v.status === "PRESENT").length,
-      absent: values.filter((v) => v.status === "ABSENT").length,
+      present: values.filter((v) => v === "PRESENT").length,
+      absent: values.filter((v) => v === "ABSENT").length,
     };
   }, [records]);
 
   function closeGrades() {
     setGradesOpen(false);
     setGradesMessage("");
-  }
-
-  function closeJustification() {
-    setJustFor(null);
-    setJustMessage("");
-  }
-
-  function openJustification(studentId: string) {
-    setJustMessage("");
-    setJustFor(studentId);
-  }
-
-  function confirmJustification() {
-    const chosen = justFor ? records[justFor]?.justificationType : "";
-    setJustFor(null);
-    setJustMessage("");
-    setSuccess(chosen ? "توجیه در فهرست ثبت شد" : "توجیه از فهرست برداشته شد");
   }
 
   async function save() {
@@ -162,12 +138,9 @@ export default function AttendanceClient() {
       body: JSON.stringify({
         lessonId,
         date,
-        notifySms,
-        records: Object.entries(records).map(([studentId, value]) => ({
+        records: Object.entries(records).map(([studentId, status]) => ({
           studentId,
-          status: value.status,
-          justificationType: value.status === "PRESENT" ? undefined : value.justificationType,
-          justificationNote: value.justificationNote,
+          status,
         })),
         factorGrades: (session?.students ?? []).flatMap((row) => {
           const factors = session?.dailyFactors ?? [];
@@ -231,10 +204,6 @@ export default function AttendanceClient() {
       <div className="mb-4 flex flex-wrap items-center gap-4 text-sm">
         <span>حاضر: {counts.present}</span>
         <span>غایب: {counts.absent}</span>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={notifySms} onChange={(e) => setNotifySms(e.target.checked)} />
-          اطلاع‌رسانی پیامکی غیبت غیرموجه به والدین
-        </label>
         {(session.dailyFactors ?? []).some((factor) => factor.kind !== "CALCULATED") && (
           <Button variant="outline" onClick={() => { setGradesMessage(""); setGradesOpen(true); }}>نمره‌های روزانه</Button>
         )}
@@ -256,22 +225,17 @@ export default function AttendanceClient() {
                   <button
                     key={status}
                     type="button"
-                    aria-pressed={rec?.status === status}
+                    aria-pressed={rec === status}
                     className={cn(
                       "min-h-10 min-w-16 rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy",
-                      rec?.status === status ? statusButtonClass[status].active : statusButtonClass[status].idle,
+                      rec === status ? statusButtonClass[status].active : statusButtonClass[status].idle,
                     )}
-                    onClick={() => setRecords({ ...records, [row.student.id]: { ...rec, status } })}
+                    onClick={() => setRecords({ ...records, [row.student.id]: status })}
                   >
                     {STATUS_LABEL[status]}
                   </button>
                 ))}
               </div>
-              {rec?.status !== "PRESENT" && (
-                <Button variant="outline" className="mt-3 w-full" onClick={() => openJustification(row.student.id)}>
-                  {rec?.justificationType ? JUST_LABEL[rec.justificationType] : "ثبت توجیه"}
-                </Button>
-              )}
             </div>
           );
         })}
@@ -283,7 +247,6 @@ export default function AttendanceClient() {
               <th>دانش‌آموز</th>
               <th>کد ملی</th>
               <th>وضعیت</th>
-              <th>توجیه</th>
             </tr>
           </thead>
           <tbody>
@@ -299,24 +262,17 @@ export default function AttendanceClient() {
                         <button
                           key={status}
                           type="button"
-                          aria-pressed={rec?.status === status}
+                          aria-pressed={rec === status}
                           className={cn(
                             "rounded-md px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy",
-                            rec?.status === status ? statusButtonClass[status].active : statusButtonClass[status].idle,
+                            rec === status ? statusButtonClass[status].active : statusButtonClass[status].idle,
                           )}
-                          onClick={() => setRecords({ ...records, [row.student.id]: { ...rec, status } })}
+                          onClick={() => setRecords({ ...records, [row.student.id]: status })}
                         >
                           {STATUS_LABEL[status]}
                         </button>
                       ))}
                     </div>
-                  </td>
-                  <td>
-                    {rec?.status !== "PRESENT" ? (
-                      <Button variant="outline" onClick={() => openJustification(row.student.id)}>
-                        {rec?.justificationType ? JUST_LABEL[rec.justificationType] : "ثبت توجیه"}
-                      </Button>
-                    ) : "-"}
                   </td>
                 </tr>
               );
@@ -343,30 +299,6 @@ export default function AttendanceClient() {
             <Button onClick={save} disabled={busy}>ذخیره</Button>
           </div>
         </div>
-      </Modal>
-      <Modal open={!!justFor} title="توجیه غیبت / تأخیر / تعجیل" message={justMessage} onClose={closeJustification}>
-        {justFor && (
-          <div className="space-y-3">
-            <Select
-              label="نوع توجیه"
-              value={records[justFor]?.justificationType || ""}
-              onChange={(e) => setRecords({ ...records, [justFor]: { ...records[justFor], justificationType: e.target.value } })}
-            >
-              <option value="">بدون توجیه</option>
-              {Object.entries(JUST_LABEL).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </Select>
-            <Textarea
-              label="توضیحات"
-              value={records[justFor]?.justificationNote || ""}
-              onChange={(e) => setRecords({ ...records, [justFor]: { ...records[justFor], justificationNote: e.target.value } })}
-            />
-            <div className="flex justify-end">
-              <Button onClick={confirmJustification}>تأیید</Button>
-            </div>
-          </div>
-        )}
       </Modal>
     </div>
   );
