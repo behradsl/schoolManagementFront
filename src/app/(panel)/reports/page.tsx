@@ -11,7 +11,7 @@ import { JUST_LABEL, fullName } from "@/lib/format";
 type ReportMode = "all" | "absent";
 
 type Report = {
-  summary: { total: number; present: number; absent: number; delay: number; rush: number; justified: number };
+  summary: { total: number; present: number; absent: number; delay: number; rush: number; justified: number; informed: number };
   rows: Array<{
     id: string;
     date: string;
@@ -23,6 +23,9 @@ type Report = {
     teacher: { firstName: string; lastName: string };
     timeSlot: { name: string; startTime: string; endTime: string };
     justification?: { type: string; typeLabel: string; note?: string | null } | null;
+    justificationLabel: string;
+    informed?: { channel: "SMS" | "CALL" | null; note?: string | null } | null;
+    informedLabel: string;
   }>;
 };
 
@@ -41,6 +44,8 @@ export default function ReportsPage() {
   const [studentId, setStudentId] = useState("");
   const [timeSlotName, setTimeSlotName] = useState("");
   const [courseName, setCourseName] = useState("");
+  const [justified, setJustified] = useState("");
+  const [informed, setInformed] = useState("");
   const [classes, setClasses] = useState<Array<{ id: string; name: string }>>([]);
   const [teachers, setTeachers] = useState<Array<{ id: string; firstName: string; lastName: string }>>([]);
   const [options, setOptions] = useState<ReportOptions>({ students: [], timeSlots: [] });
@@ -49,6 +54,9 @@ export default function ReportsPage() {
   const [justType, setJustType] = useState("");
   const [justNote, setJustNote] = useState("");
   const [justMessage, setJustMessage] = useState("");
+  const [informFor, setInformFor] = useState<Report["rows"][number] | null>(null);
+  const [informNote, setInformNote] = useState("");
+  const [informMessage, setInformMessage] = useState("");
   const router = useRouter();
   const { error, success, setError, setSuccess, loading, loadData, run } = useBusy(true);
 
@@ -72,6 +80,8 @@ export default function ReportsPage() {
     if (timeSlotName) qs.set("timeSlotName", timeSlotName);
     if (courseName) qs.set("courseName", courseName);
     if (mode === "absent") qs.set("status", "ABSENT");
+    if (justified) qs.set("justified", justified);
+    if (informed) qs.set("informed", informed);
     return qs.toString();
   }
 
@@ -109,6 +119,34 @@ export default function ReportsPage() {
     } catch (caught) {
       setError("");
       setJustMessage(caught instanceof Error ? caught.message : "خطا");
+    }
+  }
+
+  function openInform(row: Report["rows"][number]) {
+    setInformMessage("");
+    setInformNote(row.informed?.note || "");
+    setInformFor(row);
+  }
+
+  async function saveInform(clear = false) {
+    if (!informFor) return;
+    setInformMessage("");
+    try {
+      if (clear) {
+        await run(() => api(`/attendance/${informFor.id}/inform`, { method: "DELETE" }));
+        setSuccess("اطلاع به ولی برداشته شد");
+      } else {
+        await run(() => api(`/attendance/${informFor.id}/inform`, {
+          method: "POST",
+          body: JSON.stringify({ note: informNote }),
+        }));
+        setSuccess("تماس با ولی ثبت شد");
+      }
+      setInformFor(null);
+      await load();
+    } catch (caught) {
+      setError("");
+      setInformMessage(caught instanceof Error ? caught.message : "خطا");
     }
   }
 
@@ -171,6 +209,16 @@ export default function ReportsPage() {
           </Select>
         )}
         <Input label="نام درس" value={courseName} onChange={(e) => setCourseName(e.target.value)} />
+        <Select label="توجیه" value={justified} onChange={(event) => setJustified(event.target.value)}>
+          <option value="">همه</option>
+          <option value="true">توجیه‌شده</option>
+          <option value="false">توجیه‌نشده</option>
+        </Select>
+        <Select label="اطلاع به ولی" value={informed} onChange={(event) => setInformed(event.target.value)}>
+          <option value="">همه</option>
+          <option value="true">اطلاع داده شده</option>
+          <option value="false">اطلاع داده نشده</option>
+        </Select>
         <div className="flex items-end"><Button onClick={load}>اعمال فیلتر</Button></div>
       </div>
       {data && (
@@ -178,8 +226,10 @@ export default function ReportsPage() {
           {(mode === "absent"
             ? [
                 ["غایب", data.summary.absent],
-                ["موجه", data.summary.justified],
-                ["غیرموجه", data.summary.absent - data.summary.justified],
+                ["توجیه‌شده", data.summary.justified],
+                ["توجیه‌نشده", data.summary.absent - data.summary.justified],
+                ["اطلاع داده شده", data.summary.informed],
+                ["اطلاع داده نشده", data.summary.absent - data.summary.informed],
               ]
             : [
                 ["کل", data.summary.total],
@@ -209,13 +259,21 @@ export default function ReportsPage() {
           { id: "teacher", header: "دبیر", cell: (row) => fullName(row.teacher) },
           { id: "slot", header: "ساعت", cell: (row) => `${row.timeSlot.name} (${row.timeSlot.startTime} تا ${row.timeSlot.endTime})` },
           { id: "status", header: "وضعیت", cell: (row) => row.statusLabel },
-          { id: "just", header: "توجیه", cell: (row) => row.justification?.typeLabel || "-" },
+          { id: "just", header: "توجیه", cell: (row) => row.justificationLabel },
+          { id: "informed", header: "اطلاع به ولی", cell: (row) => row.informedLabel },
         ]}
         actions={role === "ADMIN" ? (row) => (
           row.status === "PRESENT" ? null : (
-            <Button variant="outline" onClick={() => openJustification(row)}>
-              {row.justification ? "ویرایش توجیه" : "ثبت توجیه"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => openJustification(row)}>
+                {row.justification ? "ویرایش توجیه" : "ثبت توجیه"}
+              </Button>
+              {row.status === "ABSENT" && (
+                <Button variant="outline" onClick={() => openInform(row)}>
+                  {row.informed ? "ویرایش اطلاع" : "ثبت تماس"}
+                </Button>
+              )}
+            </div>
           )
         ) : undefined}
       />
@@ -232,6 +290,19 @@ export default function ReportsPage() {
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => { setJustFor(null); setJustMessage(""); }}>انصراف</Button>
             <Button onClick={saveJustification}>ذخیره</Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal open={!!informFor} title="اطلاع به ولی" message={informMessage} onClose={() => { setInformFor(null); setInformMessage(""); }}>
+        <div className="space-y-3">
+          {informFor?.informed?.channel === "SMS" && (
+            <p className="text-sm text-muted">این غیبت با پیامک به ولی اطلاع داده شده است. ثبت تماس، روش اطلاع را به تماس تغییر می‌دهد.</p>
+          )}
+          <Textarea label="توضیح تماس" value={informNote} onChange={(event) => setInformNote(event.target.value)} />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => { setInformFor(null); setInformMessage(""); }}>انصراف</Button>
+            {informFor?.informed && <Button variant="outline" onClick={() => saveInform(true)}>حذف اطلاع</Button>}
+            <Button onClick={() => saveInform(false)}>ثبت تماس</Button>
           </div>
         </div>
       </Modal>

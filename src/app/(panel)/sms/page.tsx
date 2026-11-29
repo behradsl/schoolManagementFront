@@ -141,7 +141,7 @@ function absencePreset() {
   const today = jalaali.toJalaali(new Date());
   const start = `${today.jy}/${String(today.jm).padStart(2, "0")}/01`;
   const end = `${today.jy}/${String(today.jm).padStart(2, "0")}/${String(today.jd).padStart(2, "0")}`;
-  return { "status:eq": "ABSENT", "date:gte": start, "date:lte": end };
+  return { "status:eq": "ABSENT", "date:gte": start, "date:lte": end, "justified:eq": "false", "informed:eq": "false" };
 }
 
 function pathLabel(path: string) {
@@ -168,7 +168,7 @@ function pathsOf(catalog: Catalog, root: string, stringsOnly = false) {
     const nextSeen = new Set(seen);
     nextSeen.add(modelName);
     for (const field of model.fields) {
-      if (field.name === "createdAt" || field.name === "updatedAt" || field.isId || field.name.endsWith("Id")) continue;
+      if (field.name === "createdAt" || field.name === "updatedAt" || field.name === "smsNotifiedAt" || field.name === "informedAt" || field.name === "informedChannel" || field.name === "informedNote" || field.isId || field.name.endsWith("Id")) continue;
       const path = prefix ? `${prefix}.${field.name}` : field.name;
       if (field.kind === "relation") {
         if (!field.isList && path.split(".").length < 5) walk(field.type, path, nextSeen);
@@ -371,6 +371,12 @@ export default function SmsPage() {
       for (const op of ops) {
         const value = filterValues[`${path}:${op}`]?.trim();
         if (value) filters.push({ path, op, value });
+      }
+    }
+    if (active.rootModel === "AttendanceRecord") {
+      for (const path of ["justified", "informed"] as const) {
+        const value = filterValues[`${path}:eq`]?.trim();
+        if (value) filters.push({ path, op: "eq", value });
       }
     }
     return filters;
@@ -593,10 +599,24 @@ export default function SmsPage() {
                   className="flex min-h-11 w-full items-center justify-between rounded-md border border-line bg-paper px-3 py-2 text-sm font-bold text-navy"
                 >
                   <span>فیلترها{Object.values(filterValues).some((value) => value.trim()) ? ` (${toPersianDigits(String(Object.values(filterValues).filter((value) => value.trim()).length))})` : ""}</span>
-                  <ChevronDown size={16} aria-hidden="true" className={cn("transition-transform", filtersOpen && "rotate-180")} />
+                  <ChevronDown size={16} aria-hidden="true" className={cn("shrink-0 transition-transform", filtersOpen && "rotate-180")} />
                 </button>
               </div>
               {filtersOpen && <div className="grid gap-3 md:grid-cols-2">
+                {active.rootModel === "AttendanceRecord" && (
+                  <>
+                    <Select label="توجیه" value={filterValues["justified:eq"] ?? ""} onChange={(event) => updateFilter({ "justified:eq": event.target.value })}>
+                      <option value="">همه</option>
+                      <option value="true">توجیه‌شده</option>
+                      <option value="false">توجیه‌نشده</option>
+                    </Select>
+                    <Select label="اطلاع به ولی" value={filterValues["informed:eq"] ?? ""} onChange={(event) => updateFilter({ "informed:eq": event.target.value })}>
+                      <option value="">همه</option>
+                      <option value="true">اطلاع داده شده</option>
+                      <option value="false">اطلاع داده نشده</option>
+                    </Select>
+                  </>
+                )}
                 {activeFilters.map((path) => {
                   const field = leaf(catalog, active.rootModel, path);
                   if (!field) return null;
