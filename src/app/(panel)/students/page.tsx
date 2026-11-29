@@ -11,6 +11,7 @@ import {
   Loading,
   Modal,
   PageHeader,
+  Select,
   Textarea,
   useBusy,
 } from "@/components/ui";
@@ -37,6 +38,15 @@ type Student = {
   guardianPhone?: string | null;
   guardianAddress?: string | null;
   guardianRelation?: string | null;
+  gradeId?: string | null;
+  fieldId?: string | null;
+  stageName?: string | null;
+  gradeName?: string | null;
+  fieldName?: string | null;
+};
+type PlacementOptions = {
+  grades: Array<{ id: string; name: string; stageName: string; needsField: boolean }>;
+  fields: Array<{ id: string; name: string; branchName: string; groupName?: string | null }>;
 };
 
 const empty: Omit<Student, "id"> = {
@@ -58,6 +68,8 @@ const empty: Omit<Student, "id"> = {
   guardianPhone: "",
   guardianAddress: "",
   guardianRelation: "",
+  gradeId: "",
+  fieldId: "",
 };
 
 export default function StudentsPage() {
@@ -66,12 +78,18 @@ export default function StudentsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Student | null>(null);
   const [form, setForm] = useState(empty);
+  const [options, setOptions] = useState<PlacementOptions>({ grades: [], fields: [] });
   const { busy, error, success, run, setSuccess, loading, loadData } = useBusy(true);
+  const selectedGrade = options.grades.find((grade) => grade.id === form.gradeId);
 
   async function load() {
     await loadData(async () => {
-      const data = await api<Student[]>(`/students${search ? `?search=${encodeURIComponent(search)}` : ""}`);
+      const [data, placement] = await Promise.all([
+        api<Student[]>(`/students${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+        api<PlacementOptions>("/school/education/options"),
+      ]);
       setRows(data);
+      setOptions(placement);
     }).catch(() => undefined);
   }
 
@@ -92,12 +110,28 @@ export default function StudentsPage() {
   }
 
   function studentPayload() {
-    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...payload } = form as typeof form & {
-      id?: string;
-      createdAt?: string;
-      updatedAt?: string;
+    return {
+      firstName: form.firstName,
+      lastName: form.lastName,
+      studentNumber: form.studentNumber,
+      phoneNumber: form.phoneNumber,
+      nationalCode: form.nationalCode,
+      birthDate: form.birthDate,
+      fatherFirstName: form.fatherFirstName,
+      fatherLastName: form.fatherLastName,
+      fatherPhoneNumber: form.fatherPhoneNumber,
+      motherFirstName: form.motherFirstName,
+      motherLastName: form.motherLastName,
+      motherPhoneNumber: form.motherPhoneNumber,
+      address: form.address,
+      guardianName: form.guardianName,
+      guardianLastName: form.guardianLastName,
+      guardianPhone: form.guardianPhone,
+      guardianAddress: form.guardianAddress,
+      guardianRelation: form.guardianRelation,
+      gradeId: form.gradeId,
+      ...(selectedGrade?.needsField ? { fieldId: form.fieldId } : {}),
     };
-    return payload;
   }
 
   async function save(e: FormEvent) {
@@ -163,6 +197,8 @@ export default function StudentsPage() {
           { id: "firstName", header: "نام", primary: true, cell: (row) => row.firstName },
           { id: "lastName", header: "نام خانوادگی", cell: (row) => row.lastName },
           { id: "nationalCode", header: "کد ملی", cell: (row) => row.nationalCode },
+          { id: "grade", header: "پایه", cell: (row) => row.gradeName ? `${row.stageName}، ${row.gradeName}` : "—" },
+          { id: "field", header: "رشته", cell: (row) => row.fieldName || "—" },
           { id: "studentNumber", header: "شماره دانش‌آموزی", cell: (row) => row.studentNumber || "-" },
           { id: "phoneNumber", header: "تلفن", cell: (row) => row.phoneNumber || "-" },
           { id: "father", header: "نام پدر", cell: (row) => row.fatherFirstName || "-" },
@@ -189,6 +225,23 @@ export default function StudentsPage() {
       <Modal open={open} title={editing ? "ویرایش دانش‌آموز" : "ثبت دانش‌آموز"} onClose={() => setOpen(false)}>
         <FormGrid onSubmit={save}>
           <Alert message={error} inline className="md:col-span-2" />
+          {options.grades.length === 0 && (
+            <Alert message="ابتدا در مدرسه و سال تحصیلی، پایه‌های مدرسه را مشخص کنید." inline className="md:col-span-2" />
+          )}
+          <Select label="پایه" value={form.gradeId ?? ""} onChange={(e) => setForm({ ...form, gradeId: e.target.value, fieldId: "" })} required>
+            <option value="">انتخاب پایه</option>
+            {options.grades.map((grade) => (
+              <option key={grade.id} value={grade.id}>{grade.stageName}، {grade.name}</option>
+            ))}
+          </Select>
+          {selectedGrade?.needsField && (
+            <Select label="رشته" value={form.fieldId ?? ""} onChange={(e) => setForm({ ...form, fieldId: e.target.value })} required>
+              <option value="">انتخاب رشته</option>
+              {options.fields.map((field) => (
+                <option key={field.id} value={field.id} data-hint={field.groupName || ""}>{field.branchName}، {field.name}</option>
+              ))}
+            </Select>
+          )}
           <Input label="نام" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} required />
           <Input label="نام خانوادگی" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} required />
           <Input label="کد ملی" value={form.nationalCode} onChange={(e) => setForm({ ...form, nationalCode: e.target.value })} required />
@@ -213,7 +266,7 @@ export default function StudentsPage() {
           </div>
           <div className="md:col-span-2 mt-2 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>انصراف</Button>
-            <Button disabled={busy}>{busy ? "در حال ذخیره..." : "ذخیره"}</Button>
+            <Button disabled={busy || !form.gradeId || (selectedGrade?.needsField && !form.fieldId)}>{busy ? "در حال ذخیره..." : "ذخیره"}</Button>
           </div>
         </FormGrid>
       </Modal>

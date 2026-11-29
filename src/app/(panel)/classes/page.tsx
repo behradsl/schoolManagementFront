@@ -12,13 +12,19 @@ type SchoolClass = {
   name: string;
   fieldOfStudy: string;
   level: string;
+  gradeId?: string | null;
+  fieldId?: string | null;
   studyYearId: string;
   studyingYearName?: string;
   studyYear?: StudyYear;
   _count?: { students: number };
 };
+type PlacementOptions = {
+  grades: Array<{ id: string; name: string; stageName: string; needsField: boolean }>;
+  fields: Array<{ id: string; name: string; branchName: string; groupName?: string | null }>;
+};
 
-const empty = { name: "", fieldOfStudy: "", level: "", studyYearId: "" };
+const empty = { name: "", gradeId: "", fieldId: "", studyYearId: "" };
 
 export default function ClassesPage() {
   const [rows, setRows] = useState<SchoolClass[]>([]);
@@ -27,14 +33,18 @@ export default function ClassesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<SchoolClass | null>(null);
   const [form, setForm] = useState(empty);
+  const [options, setOptions] = useState<PlacementOptions>({ grades: [], fields: [] });
   const { busy, error, success, loading, run, loadData } = useBusy(true);
+  const selectedGrade = options.grades.find((grade) => grade.id === form.gradeId);
 
   async function load() {
     await loadData(async () => {
-      const [classRows, yearRows] = await Promise.all([
+      const [classRows, yearRows, placement] = await Promise.all([
         api<SchoolClass[]>("/classes"),
         api<StudyYear[]>("/study-years"),
+        api<PlacementOptions>("/school/education/options"),
       ]);
+      setOptions(placement);
       const sortedYears = [...yearRows].sort((a, b) => b.startDate.localeCompare(a.startDate));
       setRows(classRows);
       setYears(sortedYears);
@@ -95,7 +105,7 @@ export default function ClassesPage() {
           columns={[
             { id: "name", header: "نام کلاس", primary: true, cell: (row) => row.name },
             { id: "field", header: "رشته", cell: (row) => row.fieldOfStudy },
-            { id: "level", header: "مقطع", cell: (row) => row.level },
+            { id: "level", header: "پایه", cell: (row) => row.level },
             { id: "count", header: "تعداد دانش‌آموز", cell: (row) => row._count?.students ?? 0 },
           ]}
           actions={(row) => (
@@ -107,8 +117,8 @@ export default function ClassesPage() {
                 setEditing(row);
                 setForm({
                   name: row.name,
-                  fieldOfStudy: row.fieldOfStudy,
-                  level: row.level,
+                  gradeId: row.gradeId ?? "",
+                  fieldId: row.fieldId ?? "",
                   studyYearId: row.studyYearId,
                 });
                 setOpen(true);
@@ -121,9 +131,27 @@ export default function ClassesPage() {
       <Modal open={open} title={editing ? "ویرایش کلاس" : "ثبت کلاس"} onClose={() => setOpen(false)}>
         <FormGrid onSubmit={save}>
           <Alert message={error} inline className="md:col-span-2" />
+          {options.grades.length === 0 && (
+            <Alert message="ابتدا در مدرسه و سال تحصیلی، پایه‌ها و رشته‌های مدرسه را مشخص کنید." inline className="md:col-span-2" />
+          )}
+          {editing && !editing.gradeId && (
+            <p className="md:col-span-2 text-sm text-muted">ثبت قبلی این کلاس: {editing.level} — {editing.fieldOfStudy}</p>
+          )}
           <Input label="نام کلاس" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-          <Input label="رشته" value={form.fieldOfStudy} onChange={(e) => setForm({ ...form, fieldOfStudy: e.target.value })} required />
-          <Input label="مقطع / سطح تحصیل" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })} required />
+          <Select label="پایه" value={form.gradeId} onChange={(e) => setForm({ ...form, gradeId: e.target.value, fieldId: "" })} required>
+            <option value="">انتخاب پایه</option>
+            {options.grades.map((grade) => (
+              <option key={grade.id} value={grade.id}>{grade.stageName}، {grade.name}</option>
+            ))}
+          </Select>
+          {selectedGrade?.needsField && (
+            <Select label="رشته" value={form.fieldId} onChange={(e) => setForm({ ...form, fieldId: e.target.value })} required>
+              <option value="">انتخاب رشته</option>
+              {options.fields.map((field) => (
+                <option key={field.id} value={field.id} data-hint={field.groupName || ""}>{field.branchName}، {field.name}</option>
+              ))}
+            </Select>
+          )}
           <Select label="سال تحصیلی" value={form.studyYearId} onChange={(e) => setForm({ ...form, studyYearId: e.target.value })} required>
             <option value="">انتخاب سال تحصیلی</option>
             {years.map((year) => (
@@ -132,7 +160,7 @@ export default function ClassesPage() {
           </Select>
           <div className="md:col-span-2 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>انصراف</Button>
-            <Button disabled={busy || !form.studyYearId}>ذخیره</Button>
+            <Button disabled={busy || !form.studyYearId || !form.gradeId || (Boolean(selectedGrade?.needsField) && !form.fieldId)}>ذخیره</Button>
           </div>
         </FormGrid>
       </Modal>
