@@ -11,7 +11,18 @@ import { JUST_LABEL, fullName } from "@/lib/format";
 type ReportMode = "all" | "absent";
 
 type Report = {
-  summary: { total: number; present: number; absent: number; delay: number; rush: number; justified: number; informed: number };
+  summary: {
+    total: number;
+    present: number;
+    absent: number;
+    delay: number;
+    rush: number;
+    justified: number;
+    informed: number;
+    absentStudents: number;
+    missedFirst: number;
+    courseAbsences: number;
+  };
   rows: Array<{
     id: string;
     ids?: string[];
@@ -27,6 +38,7 @@ type Report = {
     justificationLabel: string;
     informed?: { channel: "SMS" | "CALL" | null; note?: string | null } | null;
     informedLabel: string;
+    missedFirst?: boolean;
   }>;
 };
 
@@ -155,11 +167,11 @@ export default function ReportsPage() {
 
   function openAbsenceSms() {
     const ids = (data?.rows ?? [])
-      .filter((row) => row.status === "ABSENT")
+      .filter((row) => row.status === "ABSENT" && row.missedFirst)
       .slice(0, 200)
       .flatMap((row) => row.ids?.length ? row.ids : [row.id]);
     if (!ids.length) {
-      setError("غیبتی در این فهرست برای ارسال نیست");
+      setError("دانش‌آموزی که در زنگ اول غایب باشد در این فهرست نیست");
       return;
     }
     sessionStorage.setItem("sms-record-ids", JSON.stringify(ids.slice(0, 2000)));
@@ -173,7 +185,7 @@ export default function ReportsPage() {
       <PageHeader
         title={mode === "absent" ? "گزارش غیبت دانش‌آموزان" : "گزارش حضور و غیاب"}
         subtitle={mode === "absent"
-          ? "هر دانش‌آموز در هر روز یک بار شمرده می‌شود، حتی اگر در چند درس غایب باشد"
+          ? "دانش‌آموز غایب: حداقل در یک درس غایب است. زنگ اول: در اولین درس همان روز نیامده و پیامک فقط برای همین دانش‌آموزان، هر روز یک بار، ارسال می‌شود. تعداد غیبت: غیبت هر دانش‌آموز در هر درس."
           : "بر اساس بازه تاریخ، ساعت آموزشی، کلاس، دبیر و دانش‌آموز — خروجی PDF و اکسل"}
         actions={
           <>
@@ -230,14 +242,16 @@ export default function ReportsPage() {
         <div className="flex items-end"><Button onClick={load}>اعمال فیلتر</Button></div>
       </div>
       {data && (
-        <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
           {(mode === "absent"
             ? [
-                ["غایب", data.summary.absent],
+                ["دانش‌آموز غایب", data.summary.absentStudents],
+                ["زنگ اول", data.summary.missedFirst],
+                ["تعداد غیبت", data.summary.courseAbsences],
                 ["توجیه‌شده", data.summary.justified],
-                ["توجیه‌نشده", data.summary.absent - data.summary.justified],
-                ["اطلاع داده شده", data.summary.informed],
-                ["اطلاع داده نشده", data.summary.absent - data.summary.informed],
+                ["توجیه‌نشده", data.summary.courseAbsences - data.summary.justified],
+                ["اطلاع زنگ اول", data.summary.informed],
+                ["بدون اطلاع", data.summary.missedFirst - data.summary.informed],
               ]
             : [
                 ["کل", data.summary.total],
@@ -267,6 +281,7 @@ export default function ReportsPage() {
           { id: "teacher", header: "دبیر", cell: (row) => fullName(row.teacher) },
           { id: "slot", header: "ساعت", cell: (row) => row.timeSlot.startTime ? `${row.timeSlot.name} (${row.timeSlot.startTime} تا ${row.timeSlot.endTime})` : row.timeSlot.name },
           { id: "status", header: "وضعیت", cell: (row) => row.statusLabel },
+          { id: "first", header: "زنگ اول", cell: (row) => row.missedFirst ? "نیامده" : "—" },
           { id: "just", header: "توجیه", cell: (row) => row.justificationLabel },
           { id: "informed", header: "اطلاع به ولی", cell: (row) => row.informedLabel },
         ]}
