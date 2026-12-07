@@ -595,7 +595,7 @@ export default function SmsPage() {
               {recordIds.length > 0 && (
                 <p className="text-sm text-muted">
                   {active?.code === "absence"
-                    ? "غیبت‌های انتخاب‌شده از گزارش آمده‌اند. برای هر دانش‌آموز در هر روز فقط یک پیامک ارسال می‌شود."
+                    ? "فقط دانش‌آموزانی که در اولین درس روز غایب بوده‌اند. برای هر کدام در هر روز یک پیامک ارسال می‌شود."
                     : `${recordIds.length.toLocaleString("fa-IR")} رکورد از گزارش انتخاب شده است.`}
                 </p>
               )}
