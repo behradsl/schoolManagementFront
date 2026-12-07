@@ -14,6 +14,7 @@ type Report = {
   summary: { total: number; present: number; absent: number; delay: number; rush: number; justified: number; informed: number };
   rows: Array<{
     id: string;
+    ids?: string[];
     date: string;
     status: string;
     statusLabel: string;
@@ -104,14 +105,15 @@ export default function ReportsPage() {
     if (!justFor) return;
     setJustMessage("");
     try {
+      const ids = justFor.ids?.length ? justFor.ids : [justFor.id];
       if (!justType) {
-        await run(() => api(`/attendance/${justFor.id}/justification`, { method: "DELETE" }));
+        await run(() => Promise.all(ids.map((id) => api(`/attendance/${id}/justification`, { method: "DELETE" }))));
         setSuccess("توجیه برداشته شد");
       } else {
-        await run(() => api(`/attendance/${justFor.id}/justification`, {
+        await run(() => Promise.all(ids.map((id) => api(`/attendance/${id}/justification`, {
           method: "POST",
           body: JSON.stringify({ type: justType, note: justNote }),
-        }));
+        }))));
         setSuccess("توجیه ثبت شد");
       }
       setJustFor(null);
@@ -132,14 +134,15 @@ export default function ReportsPage() {
     if (!informFor) return;
     setInformMessage("");
     try {
+      const ids = informFor.ids?.length ? informFor.ids : [informFor.id];
       if (clear) {
-        await run(() => api(`/attendance/${informFor.id}/inform`, { method: "DELETE" }));
+        await run(() => Promise.all(ids.map((id) => api(`/attendance/${id}/inform`, { method: "DELETE" }))));
         setSuccess("اطلاع به ولی برداشته شد");
       } else {
-        await run(() => api(`/attendance/${informFor.id}/inform`, {
+        await run(() => Promise.all(ids.map((id) => api(`/attendance/${id}/inform`, {
           method: "POST",
           body: JSON.stringify({ note: informNote }),
-        }));
+        }))));
         setSuccess("تماس با ولی ثبت شد");
       }
       setInformFor(null);
@@ -151,12 +154,15 @@ export default function ReportsPage() {
   }
 
   function openAbsenceSms() {
-    const ids = (data?.rows ?? []).filter((row) => row.status === "ABSENT").map((row) => row.id);
+    const ids = (data?.rows ?? [])
+      .filter((row) => row.status === "ABSENT")
+      .slice(0, 200)
+      .flatMap((row) => row.ids?.length ? row.ids : [row.id]);
     if (!ids.length) {
       setError("غیبتی در این فهرست برای ارسال نیست");
       return;
     }
-    sessionStorage.setItem("sms-record-ids", JSON.stringify(ids.slice(0, 200)));
+    sessionStorage.setItem("sms-record-ids", JSON.stringify(ids.slice(0, 2000)));
     router.push("/sms?template=absence");
   }
 
@@ -166,7 +172,9 @@ export default function ReportsPage() {
     <div>
       <PageHeader
         title={mode === "absent" ? "گزارش غیبت دانش‌آموزان" : "گزارش حضور و غیاب"}
-        subtitle="بر اساس بازه تاریخ، ساعت آموزشی، کلاس، دبیر و دانش‌آموز — خروجی PDF و اکسل"
+        subtitle={mode === "absent"
+          ? "هر دانش‌آموز در هر روز یک بار شمرده می‌شود، حتی اگر در چند درس غایب باشد"
+          : "بر اساس بازه تاریخ، ساعت آموزشی، کلاس، دبیر و دانش‌آموز — خروجی PDF و اکسل"}
         actions={
           <>
             {role === "ADMIN" && <Button variant="outline" onClick={openAbsenceSms}>ارسال پیامک غیبت</Button>}
@@ -257,7 +265,7 @@ export default function ReportsPage() {
           { id: "class", header: "کلاس", cell: (row) => row.class.name },
           { id: "course", header: "درس", cell: (row) => row.courseName },
           { id: "teacher", header: "دبیر", cell: (row) => fullName(row.teacher) },
-          { id: "slot", header: "ساعت", cell: (row) => `${row.timeSlot.name} (${row.timeSlot.startTime} تا ${row.timeSlot.endTime})` },
+          { id: "slot", header: "ساعت", cell: (row) => row.timeSlot.startTime ? `${row.timeSlot.name} (${row.timeSlot.startTime} تا ${row.timeSlot.endTime})` : row.timeSlot.name },
           { id: "status", header: "وضعیت", cell: (row) => row.statusLabel },
           { id: "just", header: "توجیه", cell: (row) => row.justificationLabel },
           { id: "informed", header: "اطلاع به ولی", cell: (row) => row.informedLabel },

@@ -33,7 +33,7 @@ type Template = {
 };
 type Filter = { path: string; op: "eq" | "contains" | "gte" | "lte"; value: string };
 type PreviewProblem = { path: string | null; message: string };
-type PreviewItem = { recordId: string; phone: string; text: string; problems: PreviewProblem[]; skipReason: string | null };
+type PreviewItem = { recordId: string; recordIds?: string[]; phone: string; text: string; problems: PreviewProblem[]; skipReason: string | null };
 type Draft = { id?: string; name: string; rootModel: string; phonePath: string; body: string; system?: boolean };
 type SmsLog = {
   id: string;
@@ -429,11 +429,15 @@ export default function SmsPage() {
     if (!active || !preview) return;
     const ready = preview.items.filter((item) => !item.problems?.length);
     if (!ready.length) return;
-    const readyIds = ready.map((item) => item.recordId).filter(Boolean);
+    const groups = ready.map((item) => ({
+      key: item.recordId,
+      ids: item.recordIds?.length ? item.recordIds : item.recordId ? [item.recordId] : [],
+    }));
+    const complete = groups.length > 0 && groups.every((group) => group.ids.length > 0);
     const filters = chosenFilters();
-    const chunks = readyIds.length === ready.length && readyIds.length
-      ? Array.from({ length: Math.ceil(readyIds.length / 20) }, (_, index) => readyIds.slice(index * 20, index * 20 + 20))
-      : [recordIds];
+    const chunks = complete
+      ? Array.from({ length: Math.ceil(groups.length / 20) }, (_, index) => groups.slice(index * 20, index * 20 + 20))
+      : [groups];
     setConfirming(null);
     let sent = 0;
     let failed = 0;
@@ -443,16 +447,16 @@ export default function SmsPage() {
       await run(async () => {
         for (let index = 0; index < chunks.length; index += 1) {
           const chunk = chunks[index];
-          const done = Math.min(ready.length, delivered.size + (readyIds.length === ready.length ? chunk.length : ready.length));
+          const done = Math.min(ready.length, delivered.size + chunk.length);
           setSendProgress(`در حال ارسال ${toPersianDigits(String(done))} از ${toPersianDigits(String(ready.length))}`);
           const result = await api<{ sent: number; failed: number; skipped: number }>(`/sms/templates/${active.id}/send`, {
             method: "POST",
-            body: JSON.stringify({ filters, recordIds: readyIds.length === ready.length ? chunk : recordIds }),
+            body: JSON.stringify({ filters, recordIds: complete ? chunk.flatMap((group) => group.ids) : recordIds }),
           });
           sent += result.sent;
           failed += result.failed;
           skipped += result.skipped;
-          if (readyIds.length === ready.length) chunk.forEach((id) => delivered.add(id));
+          if (complete) chunk.forEach((group) => delivered.add(group.key));
         }
       });
       setPreview(null);
@@ -589,7 +593,11 @@ export default function SmsPage() {
             <section className="official-card space-y-4 rounded-md p-4">
               <h2 className="font-bold text-navy">ارسال {active.name}</h2>
               {recordIds.length > 0 && (
-                <p className="text-sm text-muted">{recordIds.length.toLocaleString("fa-IR")} رکورد از گزارش انتخاب شده است.</p>
+                <p className="text-sm text-muted">
+                  {active?.code === "absence"
+                    ? "غیبت‌های انتخاب‌شده از گزارش آمده‌اند. برای هر دانش‌آموز در هر روز فقط یک پیامک ارسال می‌شود."
+                    : `${recordIds.length.toLocaleString("fa-IR")} رکورد از گزارش انتخاب شده است.`}
+                </p>
               )}
               <div>
                 <button
